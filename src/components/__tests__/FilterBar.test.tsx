@@ -22,7 +22,13 @@ describe("FilterBar", () => {
       target: { value: "to-try" },
     });
     expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: "to-try" }),
+      expect.objectContaining({ status: "to-try", sort: "score" }),
+    );
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "to-evaluate" },
+    });
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "to-evaluate", sort: "visits" }),
     );
     fireEvent.change(screen.getByLabelText("Places"), {
       target: { value: "all" },

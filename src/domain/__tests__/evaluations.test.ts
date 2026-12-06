@@ -6,9 +6,12 @@ import {
   evaluationFromEdit,
   evaluationNotes,
   foldEvaluation,
+  hasEvaluation,
   isEmptyEvaluation,
+  isStale,
   recordEvaluation,
   relativeDate,
+  STALE_AFTER_DAYS,
 } from "../evaluations";
 
 const AT = "2026-11-26T05:00:00.000Z";
@@ -170,6 +173,30 @@ describe("relativeDate", () => {
     expect(relativeDate(daysAgo(35), now)).toBe("1 month ago");
     expect(relativeDate(daysAgo(200), now)).toBe("6 months ago");
     expect(relativeDate(daysAgo(800), now)).toBe("2 years ago");
+  });
+});
+
+describe("isStale", () => {
+  const now = new Date("2026-12-06T00:00:00.000Z");
+  const daysAgo = (n: number) =>
+    new Date(now.getTime() - n * 86_400_000).toISOString();
+  it("marks evaluations older than 180 days", () => {
+    expect(isStale(daysAgo(STALE_AFTER_DAYS), now)).toBe(false);
+    expect(isStale(daysAgo(STALE_AFTER_DAYS + 0.1), now)).toBe(true);
+    expect(isStale(daysAgo(400), now)).toBe(true);
+  });
+});
+
+describe("hasEvaluation", () => {
+  it("counts the owner's own values, notes and dated evaluations", () => {
+    expect(hasEvaluation(place())).toBe(false);
+    expect(hasEvaluation(place({ manual: { chain: true } }))).toBe(false);
+    expect(hasEvaluation(place({ manual: { wifi: "ok" } }))).toBe(true);
+    expect(hasEvaluation(place({ manual: { notes: "quiet" } }))).toBe(true);
+    expect(
+      hasEvaluation(place({ evaluations: [{ at: AT, note: "loud" }] })),
+    ).toBe(true);
+    expect(hasEvaluation(place({ evaluations: [{ at: AT }] }))).toBe(false);
   });
 });
 
