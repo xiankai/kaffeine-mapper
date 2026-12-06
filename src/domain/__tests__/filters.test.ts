@@ -70,6 +70,26 @@ describe("rankPlaces", () => {
     expect(run(all, { status: "to-try" })).toEqual(["saved"]);
   });
 
+  it("queues visited places with no evaluation, most visited first", () => {
+    const rated = place({
+      id: "rated",
+      review: "cafe",
+      visits: [visit("2024-03-01"), visit("2024-03-02"), visit("2024-03-03")],
+      evaluations: [{ at: "2024-03-03T00:00:00.000Z", rating: 4 }],
+    });
+    const chainOnly = place({
+      id: "chain-only",
+      osm: osm({ brand: "Doutor" }, "node/d"),
+      visits: [visit("2024-04-01")],
+    });
+    expect(
+      run([...all, rated, chainOnly], {
+        status: "to-evaluate",
+        sort: "visits",
+      }),
+    ).toEqual(["cafe", "both", "chain-only"]);
+  });
+
   it("filters by review state", () => {
     expect(run(all, { review: "pending" }).sort()).toEqual([
       "both",

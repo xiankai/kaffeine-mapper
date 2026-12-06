@@ -22,10 +22,15 @@ import {
   WIFI_LIMITS,
 } from "./attributeOptions";
 
+export interface ConfirmHint {
+  when: string;
+  stale: boolean;
+}
+
 interface Props {
   manual: ManualAttributes;
   onChange: (manual: ManualAttributes) => void;
-  confirmed?: Partial<Record<ConfirmKey, string>>;
+  confirmed?: Partial<Record<ConfirmKey, ConfirmHint>>;
   fromChain?: ManualAttributes | undefined;
   chainDefaults?: boolean;
 }
@@ -52,7 +57,7 @@ function Choice<T extends string>({
   value: T | undefined;
   options: readonly T[];
   labels?: Record<T, string>;
-  hint?: string | undefined;
+  hint?: ConfirmHint | undefined;
   inherited?: T | undefined;
   onChange: (v: T | undefined) => void;
 }) {
@@ -80,8 +85,12 @@ function Choice<T extends string>({
         </select>
       </label>
       {hint && (
-        <small id={hintId} className="confirmed">
-          confirmed {hint}
+        <small
+          id={hintId}
+          className={hint.stale ? "confirmed stale" : "confirmed"}
+        >
+          confirmed {hint.when}
+          {hint.stale && " · stale, check again"}
         </small>
       )}
     </div>

@@ -149,10 +149,13 @@ export function FilterBar({
       <Select<StatusFilter>
         label="Show"
         value={filters.status}
-        onChange={(status) => set({ status })}
+        onChange={(status) =>
+          set({ status, ...(status === "to-evaluate" && { sort: "visits" }) })
+        }
       >
         <option value="all">Visited + saved</option>
         <option value="visited">Visited</option>
+        <option value="to-evaluate">Visited, not evaluated yet</option>
         <option value="bookmarked">Saved</option>
         <option value="to-try">Saved, not visited</option>
       </Select>

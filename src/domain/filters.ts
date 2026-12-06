@@ -1,4 +1,5 @@
 import { withinArea } from "./area";
+import { hasEvaluation } from "./evaluations";
 import {
   displayName,
   isBookmarked,
@@ -20,7 +21,8 @@ import {
 import { byVisitsThenMinutes, isShortVisitOnly } from "./triage";
 import { Place } from "./types";
 
-export type StatusFilter = "all" | "visited" | "bookmarked" | "to-try";
+export type StatusFilter =
+  "all" | "visited" | "to-evaluate" | "bookmarked" | "to-try";
 export type ReviewFilter = "likely" | "pending" | "all";
 export type SortKey = "score" | "visits" | "name" | "recent";
 
@@ -59,6 +61,8 @@ export interface RankedPlace {
 
 function matchesStatus(place: Place, status: StatusFilter): boolean {
   if (status === "visited") return isVisited(place);
+  if (status === "to-evaluate")
+    return isVisited(place) && !hasEvaluation(place);
   if (status === "bookmarked") return isBookmarked(place);
   if (status === "to-try") return isBookmarked(place) && !isVisited(place);
   return true;

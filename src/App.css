@@ -493,6 +493,11 @@ fieldset {
   color: var(--muted);
 }
 
+.confirmed.stale {
+  color: var(--warn);
+  font-weight: 600;
+}
+
 .visit-notes {
   padding-left: 1rem;
   margin: 0.75rem 0 0;

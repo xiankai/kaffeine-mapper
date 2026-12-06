@@ -200,6 +200,31 @@ describe("PlaceDetail", () => {
     expect(sockets()).not.toHaveAccessibleDescription();
   });
 
+  it("marks values last confirmed more than six months ago as stale", () => {
+    const old = new Date(Date.now() - 200 * 86_400_000).toISOString();
+    show(
+      [
+        place({
+          id: "g:old",
+          manual: { wifi: "ok", sockets: "many" },
+          evaluations: [
+            { at: old, wifi: "ok" },
+            { at: new Date().toISOString(), sockets: "many" },
+          ],
+        }),
+      ],
+      "g:old",
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Wi-Fi strength" }),
+    ).toHaveAccessibleDescription(
+      "confirmed 6 months ago · stale, check again",
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Power sockets" }),
+    ).toHaveAccessibleDescription("confirmed today");
+  });
+
   it("reports a missing place", () => {
     show([], "nope");
     expect(screen.getByText(/Place not found/)).toBeInTheDocument();
