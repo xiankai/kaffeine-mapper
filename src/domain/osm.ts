@@ -59,6 +59,19 @@ export function cellBBox(key: string): BBox {
   };
 }
 
+export const SNAP_DEG = 0.01;
+
+export function snappedBBox(p: Point): BBox {
+  const south = Math.floor(p.lat / SNAP_DEG) * SNAP_DEG;
+  const west = Math.floor(p.lng / SNAP_DEG) * SNAP_DEG;
+  return {
+    south: south - CELL_PAD_DEG,
+    west: west - CELL_PAD_DEG,
+    north: south + SNAP_DEG + CELL_PAD_DEG,
+    east: west + SNAP_DEG + CELL_PAD_DEG,
+  };
+}
+
 export function buildOverpassQuery(boxes: BBox[]): string {
   const clauses = boxes.flatMap((b) => {
     const box = [b.south, b.west, b.north, b.east]
@@ -198,4 +211,32 @@ export function refreshMatch(
   const el = elements.find((e) => `${e.type}/${e.id}` === id);
   const p = el && elementPoint(el);
   return el && p ? toOsmMatch(el, distanceM(point, p)) : undefined;
+}
+
+export interface NearbyCafe {
+  match: OsmMatch;
+  point: Point;
+  distance: number;
+}
+
+export const NEARBY_CAFE_LIMIT = 5;
+
+export function nearbyCafes(
+  here: Point,
+  elements: OsmElement[],
+  radiusM: number,
+): NearbyCafe[] {
+  return elements
+    .flatMap((el) => {
+      const point = elementPoint(el);
+      return point ? [{ el, point, distance: distanceM(here, point) }] : [];
+    })
+    .filter((c) => c.distance <= radiusM)
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, NEARBY_CAFE_LIMIT)
+    .map(({ el, point, distance }) => ({
+      match: toOsmMatch(el, 0),
+      point,
+      distance,
+    }));
 }

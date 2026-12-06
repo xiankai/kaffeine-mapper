@@ -4,8 +4,12 @@ import {
   cellBBox,
   cellKey,
   matchCafe,
+  nearbyCafes,
+  NearbyCafe,
   OsmElement,
+  Point,
   refreshMatch,
+  snappedBBox,
 } from "../domain/osm";
 import { displayName } from "../domain/insights";
 import { Place } from "../domain/types";
@@ -40,16 +44,19 @@ export function needsEnrichment(place: Place, now: Date): boolean {
   return ageDays > STALE_AFTER_DAYS;
 }
 
+interface FetchOptions {
+  fetchImpl: typeof fetch;
+  wait: (ms: number) => Promise<void>;
+  signal: AbortSignal | undefined;
+  attempts: number;
+}
+
 async function fetchElements(
-  cells: string[],
-  fetchImpl: typeof fetch,
-  wait: (ms: number) => Promise<void>,
-  signal: AbortSignal | undefined,
+  query: string,
+  { fetchImpl, wait, signal, attempts }: FetchOptions,
 ): Promise<OsmElement[]> {
-  const body = new URLSearchParams({
-    data: buildOverpassQuery(cells.map(cellBBox)),
-  });
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  const body = new URLSearchParams({ data: query });
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const endpoint = (lastGoodEndpoint + attempt) % OVERPASS_URLS.length;
     const url = OVERPASS_URLS[endpoint] as string;
     const response = await fetchImpl(url, {
@@ -69,7 +76,8 @@ async function fetchElements(
     if (response && response.status !== 429 && response.status < 500) {
       throw new Error(`Overpass returned ${response.status}`);
     }
-    await wait(Math.min(60000, 5000 * 2 ** attempt));
+    if (attempt + 1 < attempts)
+      await wait(Math.min(60000, 5000 * 2 ** attempt));
   }
   throw new Error(
     "Overpass is busy or unreachable; progress is saved, try again later.",
@@ -142,7 +150,10 @@ export async function enrichPlaces(
     cellsPerQuery,
   ).entries()) {
     if (index > 0) await wait(1000);
-    const elements = await fetchElements(batch, fetchImpl, wait, signal);
+    const elements = await fetchElements(
+      buildOverpassQuery(batch.map(cellBBox)),
+      { fetchImpl, wait, signal, attempts: MAX_ATTEMPTS },
+    );
     const checkedAt = now().toISOString();
     const enriched = batch.flatMap((cell) =>
       (cells.get(cell) ?? []).map((p) => withMatch(p, elements, checkedAt)),
@@ -151,4 +162,23 @@ export async function enrichPlaces(
     onBatch?.(enriched, results.length, places.length);
   }
   return results;
+}
+
+export interface FindCafesOptions {
+  fetchImpl?: typeof fetch;
+  wait?: (ms: number) => Promise<void>;
+  signal?: AbortSignal;
+}
+
+export async function findCafesNear(
+  here: Point,
+  radiusM: number,
+  options: FindCafesOptions = {},
+): Promise<NearbyCafe[]> {
+  const { fetchImpl = fetch, wait = sleep, signal } = options;
+  const elements = await fetchElements(
+    buildOverpassQuery([snappedBBox(here)]),
+    { fetchImpl, wait, signal, attempts: OVERPASS_URLS.length },
+  );
+  return nearbyCafes(here, elements, radiusM);
 }

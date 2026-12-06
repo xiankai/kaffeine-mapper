@@ -2,7 +2,7 @@
 
 Score the cafés you've been to and the ones you've saved, on what matters for working from a café: power sockets, wi-fi (strength, time limit, fee), opening hours in your time slots, weekends, how easy it is to get a seat, and chain vs independent.
 
-Everything runs in your browser. Your data stays in IndexedDB; coordinates and place names are sent to OpenStreetMap (Overpass, Nominatim) for matching. For chain logos on the map, each chain is looked up on Wikidata and its website's icon is fetched through Google's favicon service, which sees the chain's web domain. When a Google Maps API key is configured, Google is also used for place lookups: it gets the place IDs being looked up with the usual request details (your IP address, the site's address and its API key), and the place page loads Google's card live. Nothing Google returns is stored except the café verdict.
+Everything runs in your browser. Your data stays in IndexedDB; coordinates and place names are sent to OpenStreetMap (Overpass, Nominatim) for matching. When you look for an unlisted café while checking in, Overpass gets the 0.01° grid square you're in (about 1 km), padded by roughly 200 m on each side, not your exact position. For chain logos on the map, each chain is looked up on Wikidata and its website's icon is fetched through Google's favicon service, which sees the chain's web domain. When a Google Maps API key is configured, Google is also used for place lookups: it gets the place IDs being looked up with the usual request details (your IP address, the site's address and its API key), and the place page loads Google's card live. Nothing Google returns is stored except the café verdict.
 
 ## Use it
 
@@ -10,7 +10,8 @@ Everything runs in your browser. Your data stays in IndexedDB; coordinates and p
 2. **Import** saved lists from Google Takeout: _Saved_ (one CSV per list) and _Maps (your places)_ (Starred places GeoJSON). Saved CSVs carry no coordinates, so locate them by name, then check the match.
 3. **Enrich** from OpenStreetMap: finds which places are cafés and pulls `opening_hours`, `brand`, `internet_access` and `power_supply`. Progress is saved per batch; data older than 30 days is refreshed.
 4. **Review** each place (café or not) and add what OSM can't know: sockets, wi-fi strength and limit, seat availability per time slot, your rating. _Show → Visited, not evaluated yet_ lists the places you've been to but haven't evaluated yet, most visited first; with _Places → Cafés_ (the default) that's your unrated cafés. Each value shows when you last confirmed it, and one older than six months is marked stale.
-5. **Tune** the weights on the Scoring page. A criterion with no data is skipped rather than counted as zero, and each score shows how much of it is known.
+5. **Check in** with _I'm here_ on Explore: it suggests known places within 150 m, and _Not listed? Find cafés on OpenStreetMap_ adds a nearby café the app doesn't know yet.
+6. **Tune** the weights on the Scoring page. A criterion with no data is skipped rather than counted as zero, and each score shows how much of it is known.
 
 ## Install it
 

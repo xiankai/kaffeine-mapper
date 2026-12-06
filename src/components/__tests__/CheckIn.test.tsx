@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Place } from "../../domain/types";
-import { place, visit } from "../../test/fixtures";
+import { osm, place, visit } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { ExplorePage } from "../ExplorePage";
 
@@ -30,6 +30,17 @@ const places = [
   north("Kiln", 30),
   north("Blue Door", 80),
 ];
+
+const overpassReply = (elements: unknown[]) =>
+  ({ ok: true, status: 200, json: async () => ({ elements }) }) as Response;
+const osmNode = (id: number, metres: number, name: string) => ({
+  type: "node",
+  id,
+  lat: HERE.lat + metres / 111_320,
+  lon: HERE.lng,
+  tags: { amenity: "cafe", name },
+});
+const realFetch = global.fetch;
 
 const answerWith = (lat: number, lng: number) =>
   getCurrentPosition.mockImplementation((ok: Success) =>
@@ -69,7 +80,10 @@ beforeEach(() => {
   setClock(new Date(2026, 10, 26, 14, 5));
 });
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  global.fetch = realFetch;
+});
 
 describe("Explore check-in", () => {
   it("shows how far the Timeline reaches and the check-ins since", async () => {
@@ -132,7 +146,73 @@ describe("Explore check-in", () => {
     await show({ places });
     click(/I'm here/);
     expect(
-      screen.getByText(/No known place within 150 m\. Adding a new place/),
+      screen.getByText("No known place within 150 m."),
+    ).toBeInTheDocument();
+  });
+
+  it("checks in at a café only OpenStreetMap knows, and reuses a known one", async () => {
+    const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>(
+      async () =>
+        overpassReply([
+          osmNode(7, 40, "Glitch"),
+          osmNode(8, 90, "Known"),
+          { ...osmNode(10, 60, ""), tags: { amenity: "cafe" } },
+          { type: "node", id: 9, lat: HERE.lat + 1, lon: HERE.lng, tags: {} },
+        ]),
+    );
+    global.fetch = fetchMock as typeof fetch;
+    answerWith(HERE.lat, HERE.lng);
+    await show({
+      places: [north("Known place", 500, { osm: osm({}, "node/8") })],
+    });
+    click(/I'm here/);
+    click("Not listed? Find cafés on OpenStreetMap");
+    expect(screen.getByText("Asking OpenStreetMap…")).toBeInTheDocument();
+    const found = await screen.findByRole("group", {
+      name: "Cafés on OpenStreetMap",
+    });
+    expect(
+      within(found)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Glitch (40 m)", "Unnamed café (60 m)", "Known (90 m)"]);
+    const query = (fetchMock.mock.calls[0]?.[1]?.body as URLSearchParams).get(
+      "data",
+    );
+    expect(query).not.toContain(HERE.lng.toFixed(5));
+    click("Glitch (40 m)");
+    expect(
+      screen.getByText("Checked in at Glitch at 14:05."),
+    ).toBeInTheDocument();
+    click("Skip");
+
+    click(/I'm here/);
+    click("Not listed? Find cafés on OpenStreetMap");
+    fireEvent.click(await screen.findByText("Known (90 m)"));
+    expect(
+      screen.getByText("Checked in at Known place at 14:05."),
+    ).toBeInTheDocument();
+    click("Skip");
+    expect(
+      screen.getByText("No Timeline import yet · 2 check-ins"),
+    ).toBeInTheDocument();
+  });
+
+  it("says when the OpenStreetMap lookup fails or finds nothing", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 400 } as Response)
+      .mockResolvedValueOnce(overpassReply([])) as typeof fetch;
+    answerWith(HERE.lat + 1, HERE.lng);
+    await show({ places });
+    click(/I'm here/);
+    click("Not listed? Find cafés on OpenStreetMap");
+    expect(
+      await screen.findByText("OpenStreetMap didn't answer. Try again."),
+    ).toBeInTheDocument();
+    click("Not listed? Find cafés on OpenStreetMap");
+    expect(
+      await screen.findByText("OpenStreetMap has no café within 150 m either."),
     ).toBeInTheDocument();
   });
 

@@ -6,6 +6,8 @@ import {
   logCheckin,
   nearbyPlaces,
   overlaps,
+  placeFromCafe,
+  placeWithOsmId,
 } from "../checkin";
 import { Visit } from "../types";
 
@@ -107,5 +109,39 @@ describe("freshness", () => {
     expect(
       freshness([place({ visits: [checkin("2026-11-20T10:00:00.000Z")] })]),
     ).toEqual({ checkinsSince: 1 });
+  });
+});
+
+describe("placeFromCafe", () => {
+  it("makes an owner-confirmed café at the OSM position with the check-in", () => {
+    const visit = checkin("2026-11-26T05:00:00.000Z");
+    const match = { id: "node/7", name: "Glitch", distanceM: 0, tags: {} };
+    const made = placeFromCafe(
+      { match, point: { lat: 35.66, lng: 139.7 }, distance: 40 },
+      visit,
+    );
+    expect(made).toEqual({
+      id: "o:node/7",
+      name: "Glitch",
+      lat: 35.66,
+      lng: 139.7,
+      located: true,
+      sources: ["manual"],
+      lists: [],
+      visits: [visit],
+      osm: match,
+      osmCheckedAt: visit.start,
+      review: "cafe",
+      reviewBy: "owner",
+      manual: {},
+    });
+    expect(
+      placeFromCafe(
+        { match: { ...match, name: undefined }, point: made, distance: 0 },
+        visit,
+      ).name,
+    ).toBeUndefined();
+    expect(placeWithOsmId([made], "node/7")).toBe(made);
+    expect(placeWithOsmId([made], "node/8")).toBeUndefined();
   });
 });

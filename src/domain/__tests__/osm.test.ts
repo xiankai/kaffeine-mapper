@@ -5,8 +5,10 @@ import {
   distanceM,
   matchCafe,
   nameSimilarity,
+  nearbyCafes,
   normaliseName,
   refreshMatch,
+  snappedBBox,
 } from "../osm";
 
 describe("cells and query", () => {
@@ -22,6 +24,44 @@ describe("cells and query", () => {
     );
     expect(q).toContain('["shop"="coffee"]');
     expect(q).toMatch(/out center tags;$/);
+  });
+});
+
+describe("snappedBBox", () => {
+  it("sends the padded 0.01° grid square, not the fix itself", () => {
+    const box = snappedBBox({ lat: 35.6625, lng: 139.7037 });
+    expect(box.south).toBeCloseTo(35.658);
+    expect(box.north).toBeCloseTo(35.672);
+    expect(box.west).toBeCloseTo(139.698);
+    expect(box.east).toBeCloseTo(139.712);
+  });
+});
+
+describe("nearbyCafes", () => {
+  it("lists located cafés within the radius, nearest first, at their own position", () => {
+    const here = { lat: 35.66, lng: 139.7 };
+    const north = (id: number, metres: number) => ({
+      type: "node",
+      id,
+      lat: here.lat + metres / 111_320,
+      lon: here.lng,
+      tags: { amenity: "cafe", name: `C${id}` },
+    });
+    const cafes = nearbyCafes(
+      here,
+      [
+        north(1, 120),
+        north(2, 30),
+        north(3, 400),
+        { type: "way", id: 4, center: { lat: here.lat, lon: here.lng } },
+        { type: "node", id: 5 },
+      ],
+      150,
+    );
+    expect(cafes.map((c) => c.match.id)).toEqual(["way/4", "node/2", "node/1"]);
+    expect(cafes[1]?.match).toMatchObject({ name: "C2", distanceM: 0 });
+    expect(cafes[1]?.point.lat).toBeCloseTo(here.lat + 30 / 111_320);
+    expect(cafes[1]?.distance).toBeCloseTo(30, 0);
   });
 });
 
