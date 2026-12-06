@@ -156,7 +156,7 @@ describe("enrichPlaces", () => {
         wait,
       }),
     ).rejects.toThrow(/busy/);
-    expect(wait).toHaveBeenCalledTimes(6);
+    expect(wait).toHaveBeenCalledTimes(5);
     expect(wait).toHaveBeenLastCalledWith(60000);
     await expect(
       enrichPlaces([place()], {

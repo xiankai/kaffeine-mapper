@@ -43,7 +43,11 @@ export function ExplorePage() {
     <div className="explore">
       <div className="explore-head">
         <FreshnessLine places={dataset.places} />
-        <CheckInPanel places={dataset.places} onCheckIn={checkIn.checkIn} />
+        <CheckInPanel
+          places={dataset.places}
+          onCheckIn={checkIn.checkIn}
+          onCheckInAtCafe={checkIn.checkInAtCafe}
+        />
       </div>
       <CheckInOutcome flow={checkIn} />
       <AreaPicker

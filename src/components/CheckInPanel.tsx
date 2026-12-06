@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { CHECKIN_RADIUS_M, freshness, nearbyPlaces } from "../domain/checkin";
 import { displayName } from "../domain/insights";
-import { Point } from "../domain/osm";
+import { NearbyCafe, Point } from "../domain/osm";
 import { Place } from "../domain/types";
+import { CafeLookup } from "./CafeLookup";
 
 const POSITION_OPTIONS = {
   enableHighAccuracy: true,
@@ -33,7 +34,7 @@ export function FreshnessLine({ places }: { places: Place[] }) {
   );
 }
 
-function Suggestions({
+function KnownNearby({
   places,
   here,
   onPick,
@@ -44,12 +45,7 @@ function Suggestions({
 }) {
   const nearby = nearbyPlaces(places, here);
   if (nearby.length === 0) {
-    return (
-      <p className="muted">
-        No known place within {CHECKIN_RADIUS_M} m. Adding a new place from
-        OpenStreetMap isn&apos;t supported yet.
-      </p>
-    );
+    return <p className="muted">No known place within {CHECKIN_RADIUS_M} m.</p>;
   }
   return (
     <fieldset className="chips">
@@ -66,9 +62,11 @@ function Suggestions({
 export function CheckInPanel({
   places,
   onCheckIn,
+  onCheckInAtCafe,
 }: {
   places: Place[];
   onCheckIn: (id: string) => void;
+  onCheckInAtCafe: (cafe: NearbyCafe) => void;
 }) {
   const [locate, setLocate] = useState<Locate>({ kind: "idle" });
 
@@ -91,6 +89,10 @@ export function CheckInPanel({
     setLocate({ kind: "idle" });
     onCheckIn(id);
   };
+  const pickCafe = (cafe: NearbyCafe) => {
+    setLocate({ kind: "idle" });
+    onCheckInAtCafe(cafe);
+  };
 
   return (
     <section className="checkin" aria-label="Check in">
@@ -109,7 +111,10 @@ export function CheckInPanel({
         </p>
       )}
       {locate.kind === "found" && (
-        <Suggestions places={places} here={locate.here} onPick={pick} />
+        <>
+          <KnownNearby places={places} here={locate.here} onPick={pick} />
+          <CafeLookup here={locate.here} onPick={pickCafe} />
+        </>
       )}
     </section>
   );

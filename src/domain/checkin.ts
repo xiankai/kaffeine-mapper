@@ -1,4 +1,4 @@
-import { distanceM, Point } from "./osm";
+import { distanceM, NearbyCafe, Point } from "./osm";
 import { Place, Visit } from "./types";
 
 export const CHECKIN_RADIUS_M = 150;
@@ -72,4 +72,29 @@ export function freshness(places: Place[]): Freshness {
     (v) => isCheckin(v) && (latest === undefined || v.start > latest),
   ).length;
   return { ...(latest && { timelineUpTo: latest }), checkinsSince };
+}
+
+export function placeWithOsmId(
+  places: Place[],
+  osmId: string,
+): Place | undefined {
+  return places.find((p) => p.osm?.id === osmId);
+}
+
+export function placeFromCafe(cafe: NearbyCafe, visit: Visit): Place {
+  return {
+    id: `o:${cafe.match.id}`,
+    ...(cafe.match.name && { name: cafe.match.name }),
+    lat: cafe.point.lat,
+    lng: cafe.point.lng,
+    located: true,
+    sources: ["manual"],
+    lists: [],
+    visits: [visit],
+    osm: cafe.match,
+    osmCheckedAt: visit.start,
+    review: "cafe",
+    reviewBy: "owner",
+    manual: {},
+  };
 }
