@@ -6,6 +6,7 @@ import {
   confirmedAt,
   editManual,
   evaluationNotes,
+  isStale,
   relativeDate,
 } from "../domain/evaluations";
 import {
@@ -29,7 +30,7 @@ import { pickCandidate, rejectCandidates } from "../domain/merge";
 import { decideReview } from "../domain/triage";
 import { useCheckIn } from "../hooks/useCheckIn";
 import { useStore } from "../state/store";
-import { AttributeEditor } from "./AttributeEditor";
+import { AttributeEditor, ConfirmHint } from "./AttributeEditor";
 import { CheckInOutcome } from "./EvaluationSheet";
 import { GooglePlaceCard } from "./GooglePlaceCard";
 import { scoreClass } from "./scoreClass";
@@ -298,11 +299,14 @@ function WhenYouGo({ place }: { place: Place }) {
   );
 }
 
-function confirmedLabels(target: Assessed, now: Date) {
+function confirmedLabels(
+  target: Assessed,
+  now: Date,
+): Record<string, ConfirmHint> {
   return Object.fromEntries(
     Object.entries(confirmedAt(target)).map(([key, at]) => [
       key,
-      relativeDate(at, now),
+      { when: relativeDate(at, now), stale: isStale(at, now) },
     ]),
   );
 }

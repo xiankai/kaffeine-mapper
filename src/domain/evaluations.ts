@@ -18,6 +18,7 @@ export const EVALUATED_FIELDS: readonly EvaluatedField[] = [
 ];
 const COALESCE_MS = 30 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+export const STALE_AFTER_DAYS = 180;
 
 type Attributes = Pick<ManualAttributes, EvaluatedField | "seats">;
 
@@ -157,6 +158,18 @@ export function relativeDate(at: string, now: Date): string {
   if (days < 30) return ago(days, "day");
   if (days < 365) return ago(Math.floor(days / 30), "month");
   return ago(Math.floor(days / 365), "year");
+}
+
+export function isStale(at: string, now: Date): boolean {
+  return now.getTime() - Date.parse(at) > STALE_AFTER_DAYS * DAY_MS;
+}
+
+export function hasEvaluation(target: Assessed): boolean {
+  return (
+    definedKeys(target.manual).length > 0 ||
+    Boolean(target.manual.notes) ||
+    (target.evaluations ?? []).some((e) => !isEmptyEvaluation(e))
+  );
 }
 
 export function evaluationNotes(place: Place): Evaluation[] {
