@@ -11,7 +11,6 @@ import {
   useRef,
 } from "react";
 import { updateChain } from "../domain/chains";
-import { applyRemote as mergeRemote } from "../domain/sync";
 import { chainNameCounts } from "../domain/insights";
 import {
   linkByOsm,
@@ -80,7 +79,7 @@ export interface Store {
     change: (defaults: ChainDefaults) => ChainDefaults,
   ) => void;
   replaceDataset: (dataset: Dataset) => void;
-  applyRemote: (places: Place[]) => Dataset;
+  applySynced: (change: (dataset: Dataset) => Synced) => Dataset;
   setPreferences: (preferences: Preferences) => void;
 }
 
@@ -150,14 +149,19 @@ function useApplyGoogle(
   );
 }
 
-function useApplyRemote(
+interface Synced {
+  dataset: Dataset;
+  changed: boolean;
+}
+
+function useApplySynced(
   datasetRef: RefObject<Dataset>,
   commit: (dataset: Dataset) => void,
 ) {
   return useCallback(
-    (places: Place[]) => {
-      const applied = mergeRemote(datasetRef.current, places);
-      if (applied.changed) commit(triageDataset(linkByOsm(applied.dataset)));
+    (change: (dataset: Dataset) => Synced) => {
+      const synced = change(datasetRef.current);
+      if (synced.changed) commit(triageDataset(linkByOsm(synced.dataset)));
       return datasetRef.current;
     },
     [datasetRef, commit],
@@ -227,7 +231,7 @@ export function StoreProvider({
     [commit],
   );
 
-  const applyRemote = useApplyRemote(datasetRef, commit);
+  const applySynced = useApplySynced(datasetRef, commit);
 
   const setPreferences = useCallback((preferences: Preferences) => {
     dispatch({ type: "preferences", preferences });
@@ -257,7 +261,7 @@ export function StoreProvider({
       decidePlaces,
       editChain,
       replaceDataset: commit,
-      applyRemote,
+      applySynced,
       setPreferences,
     }),
     [
@@ -271,7 +275,7 @@ export function StoreProvider({
       decidePlaces,
       editChain,
       commit,
-      applyRemote,
+      applySynced,
       setPreferences,
     ],
   );

@@ -119,10 +119,14 @@ def build_app(places: Places, origin: str, static_dir: str | None) -> Starlette:
 
 
 class PostgresPlaces:
-    TABLE = "places.cafes"
-
     def __init__(self, conninfo: str):
         self.conninfo = conninfo
+
+    @staticmethod
+    def _statement(template: str):
+        from psycopg import sql
+
+        return sql.SQL(template).format(table=sql.Identifier("places", "cafes"))
 
     def _connect(self):
         import psycopg
@@ -131,16 +135,16 @@ class PostgresPlaces:
 
     def all(self) -> list[Stored]:
         with self._connect() as conn:
-            rows = conn.execute(f"SELECT updated_at, doc FROM {self.TABLE} ORDER BY at, id").fetchall()
+            rows = conn.execute(self._statement("SELECT updated_at, doc FROM {table} ORDER BY at, id")).fetchall()
         return [Stored(row[0].isoformat(), row[1]) for row in rows]
 
     def put(self, place_id: str, doc: dict, version: str | None, at: datetime | None) -> str:
         from psycopg.types.json import Jsonb
 
         with self._connect() as conn, conn.transaction():
-            conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"{self.TABLE}:{place_id}",))
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"places.cafes:{place_id}",))
             row = conn.execute(
-                f"SELECT id, updated_at FROM {self.TABLE} WHERE doc @> %s ORDER BY created_at LIMIT 1 FOR UPDATE",
+                self._statement("SELECT id, updated_at FROM {table} WHERE doc @> %s ORDER BY created_at LIMIT 1 FOR UPDATE"),
                 (Jsonb({"id": place_id}),),
             ).fetchone()
             current = row[1].isoformat() if row else None
@@ -148,12 +152,12 @@ class PostgresPlaces:
                 raise Conflict(place_id)
             if row:
                 updated = conn.execute(
-                    f"UPDATE {self.TABLE} SET doc = %s, at = coalesce(%s, at) WHERE id = %s RETURNING updated_at",
+                    self._statement("UPDATE {table} SET doc = %s, at = coalesce(%s, at) WHERE id = %s RETURNING updated_at"),
                     (Jsonb(doc), at, row[0]),
                 ).fetchone()
             else:
                 updated = conn.execute(
-                    f"INSERT INTO {self.TABLE} (doc, at) VALUES (%s, coalesce(%s, now())) RETURNING updated_at",
+                    self._statement("INSERT INTO {table} (doc, at) VALUES (%s, coalesce(%s, now())) RETURNING updated_at"),
                     (Jsonb(doc), at),
                 ).fetchone()
         return updated[0].isoformat()
@@ -171,11 +175,24 @@ def conninfo_from_env() -> str:
     )
 
 
+NOBODY = 65534
+
+
+def drop_privileges() -> None:
+    if os.getuid() != 0:
+        return
+    os.setgroups([])
+    os.setgid(NOBODY)
+    os.setuid(NOBODY)
+
+
 def main() -> None:
     import uvicorn
 
+    conninfo = conninfo_from_env()
+    drop_privileges()
     app = build_app(
-        PostgresPlaces(conninfo_from_env()),
+        PostgresPlaces(conninfo),
         origin=os.environ["KAFFEINE_ORIGIN"],
         static_dir=os.environ.get("KAFFEINE_STATIC_DIR", "/app/dist"),
     )

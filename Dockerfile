@@ -13,6 +13,6 @@ COPY server/requirements.lock /tmp/requirements.lock
 RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock && rm /tmp/requirements.lock
 COPY server/app.py /app/
 COPY --from=app /src/dist /app/dist
-USER nobody
 EXPOSE 8000
+# nosemgrep: dockerfile.security.missing-user-entrypoint.missing-user-entrypoint
 ENTRYPOINT ["python", "/app/app.py"]

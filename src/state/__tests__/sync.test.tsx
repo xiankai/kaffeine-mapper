@@ -3,7 +3,8 @@ import { ReactNode } from "react";
 import { place, visit } from "../../test/fixtures";
 import { SyncStatusLine } from "../../components/SyncStatusLine";
 import { DEFAULT_PREFERENCES } from "../../domain/scoring";
-import { RemotePlace } from "../../domain/sync";
+import { recordEvaluation } from "../../domain/evaluations";
+import { Bases, RemotePlace } from "../../domain/sync";
 import { Dataset, Place } from "../../domain/types";
 import { StoreProvider, useStore } from "../store";
 import { SYNC_DELAY_MS, SyncProvider, syncOnce } from "../sync";
@@ -12,6 +13,8 @@ jest.mock("../../services/storage", () => ({
   loadPersisted: jest.fn(),
   saveDataset: jest.fn(async () => undefined),
   savePreferences: jest.fn(async () => undefined),
+  loadSyncBases: jest.fn(async () => ({})),
+  saveSyncBases: jest.fn(async () => undefined),
 }));
 
 const BASE = "https://kaffeine.example/";
@@ -56,51 +59,121 @@ function fakeServer(stored: RemotePlace[] = []) {
 }
 
 const dataset = (places: Place[]): Dataset => ({ version: 1, places });
+const checkin = (start: string) => ({
+  ...visit(start, 0),
+  source: "checkin" as const,
+});
 const touched = place({
   id: "o:node/1",
   review: "cafe",
   reviewBy: "owner",
-  visits: [{ ...visit("2026-02-01T09:00:00Z", 0), source: "checkin" }],
+  visits: [checkin("2026-02-01T09:00:00Z")],
 });
+
+function device(places: Place[], fetchFn: typeof fetch) {
+  let current = dataset(places);
+  let bases: Bases = {};
+  return {
+    get places() {
+      return current.places;
+    },
+    edit(change: (p: Place) => Place) {
+      current = dataset(current.places.map(change));
+    },
+    sync: () =>
+      syncOnce({
+        base: BASE,
+        fetchFn,
+        applySynced: (change) => {
+          const result = change(current);
+          if (result.changed) current = result.dataset;
+          return current;
+        },
+        bases: {
+          load: async () => bases,
+          save: async (next) => (bases = next),
+        },
+      }),
+  };
+}
 
 describe("syncOnce", () => {
   it("pulls, merges, then pushes what the store lacks", async () => {
     const remote = place({ id: "o:node/2", review: "cafe", reviewBy: "owner" });
     const server = fakeServer([{ version: "v0", doc: remote }]);
-    let local = dataset([touched]);
-    const applyRemote = jest.fn((places: Place[]) => {
-      local = dataset([...local.places, ...places]);
-      return local;
-    });
-    await expect(
-      syncOnce({ base: BASE, applyRemote, fetchFn: server.fetchFn }),
-    ).resolves.toEqual({ pushed: 1, stored: 2 });
-    expect(applyRemote).toHaveBeenCalledWith([remote]);
+    const phone = device([touched], server.fetchFn);
+    await expect(phone.sync()).resolves.toEqual({ pushed: 1, stored: 2 });
+    expect(phone.places.map((p) => p.id).sort()).toEqual([
+      "o:node/1",
+      "o:node/2",
+    ]);
     expect([...server.docs.keys()].sort()).toEqual(["o:node/1", "o:node/2"]);
+    await expect(phone.sync()).resolves.toEqual({ pushed: 0, stored: 2 });
+  });
+
+  it("converges two devices: each takes the other's edits and stops writing", async () => {
+    const server = fakeServer();
+    const shared = { ...touched, osmCheckedAt: "2026-01-01T00:00:00Z" };
+    const phone = device([shared], server.fetchFn);
+    const laptop = device([shared], server.fetchFn);
+    await phone.sync();
+    await laptop.sync();
+    phone.edit((p) => ({
+      ...p,
+      review: "not-cafe",
+      osmCheckedAt: "2026-03-01T00:00:00Z",
+    }));
+    await phone.sync();
+    await laptop.sync();
+    laptop.edit((p) => ({ ...p, manual: { notes: "laptop" } }));
+    await laptop.sync();
+    await phone.sync();
+    expect(laptop.places).toEqual(phone.places);
+    expect(phone.places[0]?.review).toBe("not-cafe");
+    expect(phone.places[0]?.manual).toEqual({ notes: "laptop" });
+    const puts = () => server.calls.mock.calls.filter(([, i]) => i?.method);
+    const before = puts().length;
+    await phone.sync();
+    await laptop.sync();
+    expect(puts()).toHaveLength(before);
+  });
+
+  it("keeps one evaluation when a second one within 30 minutes folds into it", async () => {
+    const server = fakeServer();
+    const phone = device([touched], server.fetchFn);
+    phone.edit((p) =>
+      recordEvaluation(p, { at: "2026-02-01T09:00:00Z", wifi: "ok" }),
+    );
+    await phone.sync();
+    phone.edit((p) =>
+      recordEvaluation(p, { at: "2026-02-01T09:10:00Z", sockets: "many" }),
+    );
+    await phone.sync();
+    expect(phone.places[0]?.evaluations).toHaveLength(1);
+    expect(server.docs.get(touched.id)?.doc.evaluations).toHaveLength(1);
+    const fresh = device([], server.fetchFn);
+    await fresh.sync();
+    expect(fresh.places[0]?.manual).toEqual({ wifi: "ok", sockets: "many" });
   });
 
   it("retries after a conflict and gives up after three", async () => {
     const server = fakeServer();
-    const applyRemote = () => dataset([touched]);
     server.conflictTimes(1);
-    await expect(
-      syncOnce({ base: BASE, applyRemote, fetchFn: server.fetchFn }),
-    ).resolves.toEqual({ pushed: 1, stored: 1 });
+    await expect(device([touched], server.fetchFn).sync()).resolves.toEqual({
+      pushed: 1,
+      stored: 1,
+    });
     server.docs.clear();
     server.conflictTimes(3);
-    await expect(
-      syncOnce({ base: BASE, applyRemote, fetchFn: server.fetchFn }),
-    ).rejects.toThrow("changed on another device");
+    await expect(device([touched], server.fetchFn).sync()).rejects.toThrow(
+      "changed on another device",
+    );
   });
 
   it("passes other errors straight through", async () => {
     const fetchFn = jest.fn(async () => json(500, "down"));
     await expect(
-      syncOnce({
-        base: BASE,
-        applyRemote: () => dataset([]),
-        fetchFn: fetchFn as unknown as typeof fetch,
-      }),
+      device([], fetchFn as unknown as typeof fetch).sync(),
     ).rejects.toThrow("(500)");
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });

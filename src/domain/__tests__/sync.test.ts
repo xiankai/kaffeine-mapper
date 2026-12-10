@@ -1,13 +1,15 @@
 import { osm, place, visit } from "../../test/fixtures";
 import {
-  applyRemote,
+  adoptRemote,
   isOwnerTouched,
+  isPlaceDoc,
   mergeSynced,
   pendingPushes,
+  reconcile,
   sameDoc,
   toSynced,
 } from "../sync";
-import { Visit } from "../types";
+import { Place, Visit } from "../types";
 
 const checkin = (start: string): Visit => ({
   ...visit(start, 0),
@@ -36,6 +38,15 @@ describe("isOwnerTouched", () => {
       ),
     ).toBe(true);
     expect(isOwnerTouched(place({ manual: { chain: true } }))).toBe(true);
+  });
+});
+
+describe("isPlaceDoc", () => {
+  it("accepts a place and rejects partial docs", () => {
+    expect(isPlaceDoc(place())).toBe(true);
+    expect(isPlaceDoc({ ...place(), manual: null })).toBe(false);
+    expect(isPlaceDoc({ ...place(), visits: undefined })).toBe(false);
+    expect(isPlaceDoc([])).toBe(false);
   });
 });
 
@@ -98,17 +109,47 @@ describe("sameDoc", () => {
   });
 });
 
-describe("applyRemote", () => {
-  const dataset = (places = [place()]) => ({ version: 1 as const, places });
+const stored = (doc: Place, version = "v1") => ({ version, doc });
+const dataset = (places: Place[] = [place()]) => ({
+  version: 1 as const,
+  places,
+});
 
+describe("adoptRemote", () => {
+  it("takes the stored doc but keeps local Timeline visits and OSM candidates", () => {
+    const local = place({
+      review: "cafe",
+      visits: [visit("2026-01-01T08:00:00Z"), checkin("2026-01-05T09:00:00Z")],
+      osmCandidates: [osm({}, "node/2")],
+    });
+    const remote = place({
+      review: "not-cafe",
+      visits: [
+        checkin("2026-01-01T08:30:00Z"),
+        checkin("2026-03-01T09:00:00Z"),
+      ],
+    });
+    const adopted = adoptRemote(local, remote);
+    expect(adopted.review).toBe("not-cafe");
+    expect(adopted.visits.map((v) => v.start)).toEqual([
+      "2026-01-01T08:00:00Z",
+      "2026-03-01T09:00:00Z",
+    ]);
+    expect(adopted.osmCandidates).toEqual([osm({}, "node/2")]);
+    expect(adoptRemote(place(), remote)).not.toHaveProperty("osmCandidates");
+  });
+});
+
+describe("reconcile", () => {
   it("adds places the browser doesn't have, which restores a cleared browser", () => {
     const remote = place({ id: "o:node/9", reviewBy: "owner", review: "cafe" });
-    const applied = applyRemote(dataset([]), [remote]);
-    expect(applied.changed).toBe(true);
-    expect(applied.dataset.places).toEqual([remote]);
+    const result = reconcile(dataset([]), [stored(remote)], {});
+    expect(result.changed).toBe(true);
+    expect(result.dataset.places).toEqual([remote]);
+    expect(result.bases).toEqual({ "o:node/9": stored(remote) });
   });
 
-  it("merges into a local place, resolving aliases", () => {
+  it("merges into a local place without a base, resolving aliases", () => {
     const local = place({
       id: "g:keep",
       aliases: ["g:old"],
@@ -118,19 +159,55 @@ describe("applyRemote", () => {
       id: "g:old",
       visits: [checkin("2026-02-01T09:00:00Z")],
     });
-    const applied = applyRemote(dataset([local]), [remote]);
-    expect(applied.changed).toBe(true);
-    expect(applied.dataset.places).toHaveLength(1);
-    expect(applied.dataset.places[0]?.id).toBe("g:keep");
-    expect(applied.dataset.places[0]?.visits).toHaveLength(2);
+    const result = reconcile(dataset([local]), [stored(remote)], {});
+    expect(result.dataset.places).toHaveLength(1);
+    expect(result.dataset.places[0]?.id).toBe("g:keep");
+    expect(result.dataset.places[0]?.visits).toHaveLength(2);
   });
 
-  it("reports no change and keeps the same dataset when nothing is new", () => {
+  it("takes the store's values when this browser hasn't changed the place since its base", () => {
+    const local = place({ review: "cafe", reviewBy: "owner" });
+    const base = stored(toSynced(local), "v1");
+    const moved = stored({ ...toSynced(local), review: "not-cafe" }, "v2");
+    const result = reconcile(dataset([local]), [moved], { [local.id]: base });
+    expect(result.dataset.places[0]?.review).toBe("not-cafe");
+    expect(result.bases[local.id]).toBe(moved);
+  });
+
+  it("merges when both sides changed since the base", () => {
+    const local = place({
+      reviewBy: "owner",
+      visits: [checkin("2026-01-01T09:00:00Z")],
+    });
+    const base = stored({ ...toSynced(local), visits: [] }, "v1");
+    const moved = stored(
+      { ...toSynced(local), visits: [checkin("2026-02-01T09:00:00Z")] },
+      "v2",
+    );
+    const result = reconcile(dataset([local]), [moved], { [local.id]: base });
+    expect(result.dataset.places[0]?.visits).toHaveLength(2);
+  });
+
+  it("ignores stored docs that aren't places", () => {
+    const before = dataset([]);
+    const junk = [
+      { version: "v1", doc: { id: "x" } as unknown as Place },
+      { version: "v1", doc: null as unknown as Place },
+    ];
+    const result = reconcile(before, junk, {});
+    expect(result.changed).toBe(false);
+    expect(result.bases).toEqual({});
+  });
+
+  it("skips places whose stored version matches the base, and reports no change", () => {
     const local = place({ visits: [checkin("2026-02-01T09:00:00Z")] });
     const before = dataset([local]);
-    const applied = applyRemote(before, [toSynced(local)]);
-    expect(applied.changed).toBe(false);
-    expect(applied.dataset).toBe(before);
+    const same = stored({ ...toSynced(local), review: "cafe" }, "v1");
+    const result = reconcile(before, [same], { [local.id]: same });
+    expect(result.changed).toBe(false);
+    expect(result.dataset).toBe(before);
+    const equal = stored(toSynced(local), "v2");
+    expect(reconcile(before, [equal], {}).changed).toBe(false);
   });
 });
 
@@ -141,25 +218,19 @@ describe("pendingPushes", () => {
     review: "cafe",
     visits: [visit("2026-01-01T08:00:00Z")],
   });
-  const dataset = {
-    version: 1 as const,
-    places: [touched, place({ id: "g:u" })],
-  };
+  const local = dataset([touched, place({ id: "g:u" })]);
 
-  it("pushes owner-touched places the store lacks, without a version", () => {
-    expect(pendingPushes(dataset, [])).toEqual([{ doc: toSynced(touched) }]);
+  it("pushes owner-touched places without a base, without a version", () => {
+    expect(pendingPushes(local, {})).toEqual([{ doc: toSynced(touched) }]);
   });
 
-  it("pushes changed places with the stored version and skips equal ones", () => {
-    const stale = {
-      version: "v1",
-      doc: { ...toSynced(touched), review: "pending" as const },
-    };
-    expect(pendingPushes(dataset, [stale])).toEqual([
+  it("pushes places changed since their base, with its version", () => {
+    const stale = stored({ ...toSynced(touched), review: "pending" }, "v1");
+    expect(pendingPushes(local, { "g:t": stale })).toEqual([
       { doc: toSynced(touched), version: "v1" },
     ]);
     expect(
-      pendingPushes(dataset, [{ version: "v2", doc: toSynced(touched) }]),
+      pendingPushes(local, { "g:t": stored(toSynced(touched), "v2") }),
     ).toEqual([]);
   });
 });

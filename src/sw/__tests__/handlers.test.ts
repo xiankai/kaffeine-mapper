@@ -76,6 +76,7 @@ describe("request routing", () => {
     );
     expect(isAppRequest(new Request(`${SCOPE}assets/a.js`), SCOPE)).toBe(true);
     expect(isAppRequest(share, SCOPE)).toBe(false);
+    expect(isAppRequest(new Request(`${SCOPE}api/places`), SCOPE)).toBe(false);
     expect(isAppRequest(new Request("https://overpass.test/api"), SCOPE)).toBe(
       false,
     );

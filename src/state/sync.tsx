@@ -7,10 +7,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { pendingPushes } from "../domain/sync";
-import { Dataset, Place } from "../domain/types";
+import { Bases, pendingPushes, reconcile } from "../domain/sync";
+import { loadSyncBases, saveSyncBases } from "../services/storage";
 import { fetchRemote, pushPlace, SyncConflict } from "../services/sync";
-import { useStore } from "./store";
+import { Store, useStore } from "./store";
 
 export const SYNC_DELAY_MS = 5000;
 const MAX_ATTEMPTS = 3;
@@ -21,10 +21,18 @@ export type SyncStatus =
   | { kind: "synced"; at: string; pushed: number; stored: number }
   | { kind: "error"; text: string };
 
+export interface BaseStore {
+  load: () => Promise<Bases>;
+  save: (bases: Bases) => Promise<unknown>;
+}
+
+const idbBases: BaseStore = { load: loadSyncBases, save: saveSyncBases };
+
 export interface SyncDeps {
   base: string;
-  applyRemote: (places: Place[]) => Dataset;
+  applySynced: Store["applySynced"];
   fetchFn?: typeof fetch;
+  bases?: BaseStore;
 }
 
 export interface SyncResult {
@@ -33,10 +41,21 @@ export interface SyncResult {
 }
 
 async function attempt(deps: SyncDeps): Promise<SyncResult> {
+  const store = deps.bases ?? idbBases;
   const remote = await fetchRemote(deps.base, deps.fetchFn);
-  const dataset = deps.applyRemote(remote.map((r) => r.doc));
-  const pushes = pendingPushes(dataset, remote);
-  for (const push of pushes) await pushPlace(deps.base, push, deps.fetchFn);
+  let bases = await store.load();
+  const dataset = deps.applySynced((current) => {
+    const reconciled = reconcile(current, remote, bases);
+    bases = reconciled.bases;
+    return reconciled;
+  });
+  await store.save(bases);
+  const pushes = pendingPushes(dataset, bases);
+  for (const push of pushes) {
+    const version = await pushPlace(deps.base, push, deps.fetchFn);
+    bases = { ...bases, [push.doc.id]: { version, doc: push.doc } };
+    await store.save(bases);
+  }
   const added = pushes.filter((p) => p.version === undefined).length;
   return { pushed: pushes.length, stored: remote.length + added };
 }
@@ -57,7 +76,7 @@ const SyncContext = createContext<SyncStatus | undefined>(undefined);
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-function useSyncRunner({ base, applyRemote, fetchFn }: SyncDeps) {
+function useSyncRunner({ base, applySynced, fetchFn }: SyncDeps) {
   const [status, setStatus] = useState<SyncStatus>({ kind: "idle" });
   const runningRef = useRef(false);
   const againRef = useRef(false);
@@ -74,7 +93,7 @@ function useSyncRunner({ base, applyRemote, fetchFn }: SyncDeps) {
         againRef.current = false;
         const result = await syncOnce({
           base,
-          applyRemote,
+          applySynced,
           ...(fetchFn && { fetchFn }),
         });
         setStatus({ kind: "synced", at: new Date().toISOString(), ...result });
@@ -84,7 +103,7 @@ function useSyncRunner({ base, applyRemote, fetchFn }: SyncDeps) {
     } finally {
       runningRef.current = false;
     }
-  }, [base, applyRemote, fetchFn]);
+  }, [base, applySynced, fetchFn]);
 
   return { status, run };
 }
@@ -98,10 +117,10 @@ export function SyncProvider({
   base?: string;
   fetchFn?: typeof fetch;
 }) {
-  const { ready, dataset, applyRemote } = useStore();
+  const { ready, dataset, applySynced } = useStore();
   const { status, run } = useSyncRunner({
     base,
-    applyRemote,
+    applySynced,
     ...(fetchFn && { fetchFn }),
   });
 

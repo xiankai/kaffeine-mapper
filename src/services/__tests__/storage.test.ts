@@ -3,9 +3,11 @@ import { place } from "../../test/fixtures";
 import { DEFAULT_PREFERENCES } from "../../domain/scoring";
 import {
   loadPersisted,
+  loadSyncBases,
   parseDatasetFile,
   saveDataset,
   savePreferences,
+  saveSyncBases,
 } from "../storage";
 
 jest.mock("idb-keyval", () => ({
@@ -58,6 +60,20 @@ describe("saving", () => {
       "kaffeine:preferences",
       DEFAULT_PREFERENCES,
     );
+  });
+});
+
+describe("sync bases", () => {
+  it("round-trips under their own key and default to none", async () => {
+    const bases = { "g:a": { version: "v1", doc: place({ id: "g:a" }) } };
+    await saveSyncBases(bases);
+    expect(set).toHaveBeenCalledWith("kaffeine:sync-bases", bases);
+    mockGet.mockResolvedValueOnce(bases);
+    await expect(loadSyncBases()).resolves.toEqual(bases);
+    mockGet.mockResolvedValueOnce(undefined);
+    await expect(loadSyncBases()).resolves.toEqual({});
+    mockGet.mockRejectedValueOnce(new Error("blocked"));
+    await expect(loadSyncBases()).resolves.toEqual({});
   });
 });
 

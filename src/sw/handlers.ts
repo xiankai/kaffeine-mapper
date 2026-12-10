@@ -39,7 +39,11 @@ export function isShareTarget(request: Request, scope: string): boolean {
 }
 
 export function isAppRequest(request: Request, scope: string): boolean {
-  return request.method === "GET" && request.url.startsWith(scope);
+  return (
+    request.method === "GET" &&
+    request.url.startsWith(scope) &&
+    !request.url.startsWith(`${scope}api/`)
+  );
 }
 
 export async function receiveShare(
