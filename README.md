@@ -40,6 +40,22 @@ Timeline exports name no places, only Google place IDs. With a Maps API key conf
 
 Setup: enable Places API (New), Places UI Kit and Maps JavaScript API, create a browser key restricted to the app's URL and those APIs, and build with it in `GOOGLE_MAPS_API_KEY`. The Pages deploy reads it from the repository secret of that name. Without it the Google features stay hidden.
 
+## Sync to your own server
+
+The public build keeps everything in the browser. To back up your check-ins and evaluations and share them between devices, run the container this repository builds (`Dockerfile`). It serves the app with sync switched on (`KAFFEINE_SYNC=1` at build time), plus `/api/places`, which stores one document per place you've checked in at, evaluated, reviewed or annotated in a Postgres table `places.cafes`. Timeline visits stay in the browser; re-import the Google export to bring them back.
+
+The app syncs on open, when it comes back online, and a few seconds after each change. A browser whose storage was cleared gets its places back on the next sync. The sync state shows under _Backup_ on the Import page.
+
+The server has no login of its own: run it where only you can reach it, such as a private network. It refuses writes whose `Origin` isn't `KAFFEINE_ORIGIN` and any that aren't JSON. Its database role needs only `SELECT, INSERT, UPDATE` on `places.cafes`.
+
+| Variable                                                   | Meaning                                               |
+| ---------------------------------------------------------- | ----------------------------------------------------- |
+| `KAFFEINE_ORIGIN`                                          | the app's own origin, e.g. `https://kaffeine.example` |
+| `KAFFEINE_DB_PASSWORD_FILE`                                | file holding the database password                    |
+| `KAFFEINE_DB_HOST`, `KAFFEINE_DB_NAME`, `KAFFEINE_DB_USER` | default `personal-db`, `personal`, `store_kaffeine`   |
+
+Build arguments `GOOGLE_CLIENT_ID` and `GOOGLE_MAPS_API_KEY` switch the Google features on, as in the Pages build; add the server's origin to that key and OAuth client first.
+
 ## Develop
 
 ```bash

@@ -4,3 +4,5 @@ dist
 coverage/
 .playwright-mcp/
 .lighthouseci/
+__pycache__/
+.pytest_cache/

@@ -82,6 +82,7 @@ export default defineConfig({
     __GOOGLE_MAPS_API_KEY__: JSON.stringify(
       process.env.GOOGLE_MAPS_API_KEY ?? "",
     ),
+    __SYNC_ENABLED__: JSON.stringify(process.env.KAFFEINE_SYNC === "1"),
   },
 
   server: {

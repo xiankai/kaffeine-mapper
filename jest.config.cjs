@@ -31,7 +31,11 @@ module.exports = {
     ],
   },
 
-  globals: { __GOOGLE_CLIENT_ID__: "", __GOOGLE_MAPS_API_KEY__: "" },
+  globals: {
+    __GOOGLE_CLIENT_ID__: "",
+    __GOOGLE_MAPS_API_KEY__: "",
+    __SYNC_ENABLED__: false,
+  },
 
   // Test file patterns
   testMatch: [
