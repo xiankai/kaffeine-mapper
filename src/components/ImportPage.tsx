@@ -19,6 +19,7 @@ import { GetDataGuide } from "./GetDataGuide";
 import { GoogleClassify } from "./GoogleClassify";
 import { GooglePull } from "./GooglePull";
 import { SharedPlaces } from "./SharedPlaces";
+import { SyncStatusLine } from "./SyncStatusLine";
 
 const listName = (file: File) =>
   file.name.replace(/\.(csv|json|geojson)$/i, "");
@@ -168,6 +169,7 @@ function BackupStep({
         disabled={busy}
         onPick={onRestore}
       />
+      <SyncStatusLine />
     </Step>
   );
 }

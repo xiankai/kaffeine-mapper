@@ -1,0 +1,7 @@
+node_modules
+dist
+coverage
+.claude
+.git
+server/__pycache__
+server/.pytest_cache
