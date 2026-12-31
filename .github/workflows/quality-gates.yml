@@ -41,6 +41,7 @@ jobs:
   performance-gate:
     name: Performance Gate (LCP<2.5s, CLS<0.1)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -66,13 +67,13 @@ jobs:
       - name: Install Chrome
         run: |
           pnpm dlx playwright@1.x install --with-deps --no-shell chromium
-          chrome=$(find ~/.cache/ms-playwright -path '*/chrome-linux*/chrome' -type f)
+          chrome=$(find ~/.cache/ms-playwright -path '*/chrome-linux*/chrome' -type f -print -quit)
           test -x "$chrome"
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
 
       - name: Start application
         run: |
-          pnpm start &
+          nohup pnpm start > app.log 2>&1 < /dev/null &
           pnpm dlx wait-on http-get://127.0.0.1:3000 --timeout 60000
 
       - name: Lighthouse CI performance audit
