@@ -41,6 +41,7 @@ jobs:
   performance-gate:
     name: Performance Gate (LCP<2.5s, CLS<0.1)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -64,20 +65,19 @@ jobs:
         run: pnpm run analyze:bundle
 
       - name: Install Chrome
-        id: chrome
-        uses: https://github.com/browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
-        with:
-          install-dependencies: true
+        run: |
+          pnpm dlx playwright@1.x install --with-deps --no-shell chromium
+          chrome=$(find ~/.cache/ms-playwright -path '*/chrome-linux*/chrome' -type f -print -quit)
+          test -x "$chrome"
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
 
       - name: Start application
         run: |
-          pnpm start &
+          nohup pnpm start > app.log 2>&1 < /dev/null &
           pnpm dlx wait-on http-get://127.0.0.1:3000 --timeout 60000
 
       - name: Lighthouse CI performance audit
         run: pnpm dlx @lhci/cli@0.15.x autorun
-        env:
-          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
 
   # Hook 3: Code Quality Gate
   code-quality-gate:
